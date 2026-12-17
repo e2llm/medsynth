@@ -8,3 +8,10 @@ build/
 .pytest_cache/
 output/
 .env
+private/
+private-*/
+ground_truth/
+ground-truth/
+patients.ndjson
+documents.ndjson
+.ruff_cache/

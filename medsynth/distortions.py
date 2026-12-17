@@ -83,7 +83,7 @@ def apply_digital_typos(text: str, rng: random.Random) -> str:
     chars = list(text)
     result = []
     for c in chars:
-        if rng.random() < config.DIGITAL_TYPO_RATE and c not in " \n\t":
+        if rng.random() < config.DIGITAL_TYPO_RATE and c.isalnum():
             if rng.random() < 0.5:
                 continue
             result.append(c)
@@ -154,7 +154,9 @@ def inject_garbage(doc: dict, rng: random.Random, locale: LocaleConfig) -> dict:
     elif garbage_type == "empty_field":
         candidates = [k for k in doc if k not in ("doc_type",) and doc[k]]
         if candidates:
-            doc[rng.choice(candidates)] = ""
+            selected = rng.choice(candidates)
+            # A missing panel still needs the nested field's array shape.
+            doc[selected] = [] if selected == "lab_results" else ""
 
     elif garbage_type == "generic_location":
         for key in doc:
@@ -166,7 +168,7 @@ def inject_garbage(doc: dict, rng: random.Random, locale: LocaleConfig) -> dict:
         # Store a numeric field as a string or vice versa
         for key in doc:
             if isinstance(doc[key], int) and key not in ("doc_type",):
-                doc[key] = str(doc[key])
+                doc[key] = str(doc[key]).lower()
                 break
             elif isinstance(doc[key], str) and doc[key].isdigit():
                 doc[key] = int(doc[key])
@@ -195,6 +197,7 @@ def pick_contradiction(patient: dict, doc: dict, rng: random.Random, locale: Loc
         return {
             "type": "smoking",
             "structured_value": structured_smoking,
+            "narrative_value": not structured_smoking,
             "text_should_say": text,
         }
     elif contradiction_type == "age":
@@ -215,17 +218,18 @@ def pick_contradiction(patient: dict, doc: dict, rng: random.Random, locale: Loc
         return {
             "type": "age",
             "structured_value": real_age,
+            "narrative_value": fake_age,
             "text_should_say": templates["age"].format(age=fake_age),
         }
     elif contradiction_type == "medication":
-        all_meds = set(locale.medications)
         patient_meds = set(patient.get("medications", []))
-        extra_meds = list(all_meds - patient_meds)
+        extra_meds = [med for med in locale.medications if med not in patient_meds]
         if extra_meds:
             med = rng.choice(extra_meds)
             return {
                 "type": "medication",
-                "structured_value": list(patient_meds),
+                "structured_value": patient.get("medications", []),
+                "narrative_value": med,
                 "text_should_say": templates["medication"].format(med=med),
             }
 

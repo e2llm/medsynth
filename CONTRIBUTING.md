@@ -1,63 +1,40 @@
 # Contributing to MedSynth
 
-PRs welcome. Here's how to get started.
+```bash
+python3 -m pip install -e '.[dev]'
+python3 -m pytest -q
+```
 
-## Setup
+The default generator and tests run offline. Install `.[llm]` when working on the optional OpenAI-compatible provider integration. Tests for LLM behavior use a stub or mock, so development and CI can run without API credentials.
+
+## Adding a locale
+
+1. Add a package under `medsynth/locales/`. Existing locale packages include `demographics.py`, `medical.py`, `national_id.py`, `facilities.py`, and `freetext.py`. Build the `LocaleConfig` in the package's `__init__.py`.
+2. Register the locale in `medsynth/locales/__init__.py`. Add culturally appropriate naming and ID formatting. Use multiple facility schemas with different field names, date conventions, ID storage types, and digital or OCR sources.
+3. Add OCR patterns for the relevant script and test them against the locale's sample documents.
+4. Add language weights in `medsynth/narrative_profiles.py` and regional wording in `medsynth/narrative_language.py`. The English and Arabic terminology in the renderer follows the shared medical inventory. Keep inventory ordering aligned with the terminology tables, or update those tables alongside locale changes.
+5. Regenerate the new locale's packaged examples and run the test suite. The locale registry drives the parameterized coverage for names, IDs, and offline narratives.
+
+## Regenerating packaged examples
 
 ```bash
-git clone https://github.com/e2llm/medsynth.git
-cd medsynth
-pip install -e ".[dev]"
-pytest tests/ -v
+for locale in ar_SA ar_EG he_IL es_ES es_MX es_AR; do
+  python3 -m medsynth.generate --locale "$locale" --num-patients 50 --seed 42 \
+    --freetext-mode template --output-dir "medsynth/sample_data/$locale" --force
+done
 ```
 
-## Adding a New Locale
+The example directories hold source NDJSON. Keep private evaluation exports outside those directories. The structured Hebrew fixture under `tests/fixtures/pre_refactor_seed42` is used to verify compatibility with the original structured generator and has its own seed and patient count.
 
-This is the most common contribution. Each locale lives in `medsynth/locales/<code>/` (e.g. `he_IL`, `ar_SA`, `es_MX`).
+## Checking changes
 
-### Required files
-
-```
-medsynth/locales/<code>/
-├── __init__.py        # Builds and returns a LocaleConfig
-├── demographics.py    # Names, cities, streets, occupations
-├── medical.py         # Conditions, medications, lab tests, departments
-├── national_id.py     # Country-specific ID generation
-└── facilities.py      # Hospitals/clinics with schema definitions
-```
-
-### Steps
-
-1. Copy an existing locale as a starting point (pick one with a similar script — e.g. `ar_SA` for Arabic, `es_MX` for Latin)
-2. Implement all files following the same structure
-3. Register the locale in `medsynth/locales/__init__.py`
-4. Add OCR patterns appropriate for the script (see `medsynth/locales/base.py:OcrPattern`)
-5. Add sample data: `medsynth --locale <code> --num-patients 50 --seed 42 --skip-freetext --output-dir medsynth/sample_data/<code> --force`
-6. Run tests: `pytest tests/ -v` (parametric tests auto-discover new locales)
-
-### Key design points
-
-- **Schema variance**: Different facilities should use different field names, date formats, and ID storage types. This is the core value of MedSynth.
-- **OCR patterns**: Should reflect real scanning artifacts for the locale's script. See existing patterns for Hebrew (shape confusion), Arabic (dot groups), and Latin (diacritic loss).
-- **National IDs**: Must follow the real format for the country (checksum, encoding rules, etc.).
-- **Names**: Use culturally appropriate name lists. For locales with patronymics or multiple surnames, include those in the name dict.
-
-## Other Contributions
-
-- **Bug fixes**: Include a test if possible
-- **New doc types**: Add to facility `doc_types` lists and handle in `medsynth/schemas.py:build_structured_fields()`
-- **Distortion patterns**: See `medsynth/distortions.py`
-
-## Tests
+- For narrative controls, compare measurements in the private ground truth and inspect the generated notes. Verify structured records with multiple profiles against the same seed.
+- For distortions, preserve the order and number of structured RNG draws where the legacy Hebrew fixture depends on them. Keep narrative randomness independent.
+- For private exports, verify document rows against the exact file and line in the SHA-256 manifest, including source fields affected by OCR.
+- Run the tests and package build before submitting.
 
 ```bash
-pytest tests/ -v
+python3 -m pytest -q
+python3 -m pip install build
+python3 -m build
 ```
-
-Most tests are parametric across all locales — adding a locale automatically gets test coverage for name generation, ID format, locale config completeness, etc.
-
-## Style
-
-- No external dependencies beyond `openai` and `python-dotenv`
-- Keep locale data self-contained (no shared data files between locales)
-- Deterministic output for the same seed (when using `--skip-freetext`)

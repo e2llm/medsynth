@@ -53,14 +53,15 @@ AGE_CONTRADICTION_OFFSETS = [-10, -5, 5, 10, 15]  # fake age deltas for contradi
 # ---------------------------------------------------------------------------
 DEFAULT_API_BASE = "http://localhost:11434/v1"   # Ollama
 DEFAULT_MODEL = "llama4:maverick"
+OPENAI_MODEL = "gpt-6.1-terra"
 LLM_TEMPERATURE = 0.8
 LLM_MAX_TOKENS = 800
 
 # --- Alternative providers (uncomment one block) -------------------------
 #
-# # OpenAI (GPT-4o) — set LLM_API_KEY or OPENAI_API_KEY env var
+# # OpenAI (GPT-6.1 Terra) — set LLM_API_KEY or OPENAI_API_KEY env var
 # DEFAULT_API_BASE = "https://api.openai.com/v1"
-# DEFAULT_MODEL = "gpt-4o"
+# DEFAULT_MODEL = OPENAI_MODEL
 #
 # # Anthropic Claude Haiku 4.5 — needs OpenAI-compatible proxy (e.g. LiteLLM)
 # DEFAULT_API_BASE = "http://localhost:4000/v1"   # LiteLLM proxy
@@ -76,4 +77,4 @@ LLM_MAX_TOKENS = 800
 DEFAULT_NUM_PATIENTS = 500
 DEFAULT_SEED = 42
 DEFAULT_OUTPUT_DIR = "output"
-DEFAULT_LOCALE = "he_IL"
+DEFAULT_LOCALE = "ar_SA"

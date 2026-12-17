@@ -91,12 +91,17 @@ def build_structured_fields(
                 value = round(rng.uniform(r[0], r[1]), 1)
             else:
                 value = rng.randint(int(r[0]), int(r[1]))
+            low, high = test["normal_range"]
+            flag = "L" if value < low else "H" if value > high else "N"
+            if locale.code == "he_IL":
+                # Legacy two-state marker used by the original structured fixture.
+                flag = "H" if is_abnormal else "N"
             lab_results.append({
                 fnames.get("lab_test_name", "test_name"): test["name"],
                 fnames.get("lab_value", "result"): value,
                 fnames.get("lab_unit", "units"): test["unit"],
                 fnames.get("lab_reference", "ref_range"): f"{test['normal_range'][0]}-{test['normal_range'][1]}",
-                fnames.get("lab_flag", "flag"): "H" if is_abnormal else "N",
+                fnames.get("lab_flag", "flag"): flag,
             })
         doc["lab_results"] = lab_results
 

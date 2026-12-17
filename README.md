@@ -1,233 +1,181 @@
 # MedSynth
 
 [![PyPI](https://img.shields.io/pypi/v/e2llm-medsynth)](https://pypi.org/project/e2llm-medsynth/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Tests](https://github.com/e2llm/medsynth/actions/workflows/test.yml/badge.svg)](https://github.com/e2llm/medsynth/actions/workflows/test.yml)
 
-Multi-lingual synthetic healthcare data generator. Produces realistic medical records with intentional OCR artifacts and schema variance — simulating real-world messy healthcare data.
+MedSynth generates synthetic medical records for search, extraction, OCR, and patient cohort evaluation. It writes one NDJSON file per facility and document type, with local field names, varied date and ID formats, and a mix of digital and scanned records. Version 0.2 defaults to Saudi Arabia and runs offline with seeded clinical text.
 
-## The Problem
+## Quick start
 
-Healthcare AI development is bottlenecked by data access.
-
-Real patient records are legally restricted (HIPAA, GDPR, Uruguay's Ley 18.331), expensive to anonymize, and nearly impossible to share across borders. Researchers spend months navigating data access before writing a single line of AI code.
-
-Meanwhile, most synthetic data generators produce clean, English-only records that look nothing like actual hospital data — which is scanned paper, multi-lingual, inconsistently formatted, and full of OCR errors.
-
-MedSynth generates data that looks like the real thing — including the mess.
-
-## What Makes This Different
-
-| Feature | MedSynth | Typical Generators |
-|---------|----------|-------------------|
-| **Languages** | 6 locales (Hebrew, Arabic, Spanish) | English only |
-| **OCR artifacts** | Realistic scan errors per script | Clean text |
-| **Schema variance** | Different formats per facility | Single schema |
-| **ID systems** | Country-specific (Teudat Zehut, CURP, DNI) | Generic |
-| **Privacy** | Zero real patient data | Often derived from real records |
-
-### OCR Realism
-
-Real medical records are scanned paper. MedSynth simulates actual scanning artifacts:
-
-- **Arabic**: Dot-group confusions (ب↔ت↔ث), tashkeel stripping
-- **Hebrew**: Shape-based confusions (ר↔ד, ח↔כ)
-- **Latin**: rn→m merges, diacritic loss (ñ→n), 0↔O swaps
-
-### Schema Variance
-
-Different hospitals format records differently. MedSynth produces variant schemas across facilities so AI systems learn to handle real-world inconsistency — not just clean demos.
-
-## Installation
+Use Python 3.11 or newer. You can start with a local dataset in an empty directory. No API key or model server is needed for the default generator.
 
 ```bash
-pip install e2llm-medsynth
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install e2llm-medsynth==0.2.0
+medsynth --num-patients 50 --seed 42 --output-dir output
+head -n 1 output/medical_malaki_visit.ndjson
 ```
 
-### Quick Start
+Expect 188 records across ten files. Each line contains one JSON document. Choose a new output directory for another run, or use `--force` to replace the same files. For development from a clone use `python3 -m pip install -e '.[dev]'`.
+
+The default `ar_SA` run uses fictional Riyadh, military, laboratory, and primary care facilities. It includes Arabic notes, English notes, Arabic–English code-switching, and colloquial Saudi Arabic. For example, Riyadh discharge records have fields such as `patient_age` and `clinical_notes`. Primary care records use `العمر` and `النص`, bucket age into ranges, and record dates to the month. MedSynth also generates script-specific OCR artifacts and injects selected conflicts between structured data and notes.
 
 ```bash
-pip install e2llm-medsynth
+# Compare short notes and patient stories for the same set of encounters
+medsynth --num-patients 50 --seed 42 --narrative-preset terse --output-dir output/brief
+medsynth --num-patients 50 --seed 42 --narrative-preset patient_story --output-dir output/stories
 
-# Structured data only (no LLM needed)
-medsynth --locale he_IL --num-patients 10 --skip-freetext -v
+# The historic structured Israeli format
+medsynth --locale he_IL --num-patients 10 --seed 42 --skip-freetext --output-dir output/he-il
 
-# With free text via Ollama (default — no API key needed)
-ollama pull llama4:maverick
-medsynth --locale he_IL --num-patients 10 -v
+# Saudi source records plus separate private evaluation labels
+medsynth --locale ar_SA --num-patients 50 --output-dir output/ar-sa-eval --ground-truth-dir private-truth
 ```
 
-Free text generation uses any OpenAI-compatible API. Default: Ollama + Llama 4 Maverick (local). No API key needed for basic generation or local Ollama.
+| Setting | Values or default |
+|---|---|
+| `--locale` | `ar_SA`, `ar_EG`, `he_IL`, `es_MX`, `es_ES`, `es_AR` |
+| `--num-patients` | `500` |
+| `--seed` | `42` |
+| `--output-dir` | `output` |
+| `--freetext-mode` | `template` or `llm` |
+| `--skip-freetext` | Keeps the legacy placeholder in each note field and takes precedence over the mode |
+| `--narrative-preset` | `balanced` (default), `clinical`, `patient_story`, or `terse` |
+| `--narrative-config` | JSON file with weights and overrides |
+| `--ground-truth-dir` | Opt-in path for private labels |
+| `--force` | Overwrite existing files for this run |
+| `--verbose`, `-v` | Print progress |
 
-## Output Format
+## What the variation looks like
 
-MedSynth outputs NDJSON files — one per facility × document type:
+Two excerpts from the packaged Saudi notes illustrate the range of writing in one corpus.
 
-```
-output/
-├── medical_alon_discharge.ndjson
-├── medical_alon_lab.ndjson
-├── medical_alon_referral.ndjson
-├── medical_hadarim_discharge.ndjson
-├── medical_hadarim_visit.ndjson
-├── ...
-```
+> Dx dementia | العمر 78 | تدخين لا يدخن
 
-### Example: The Mess
+> مررت لشراء الخبز في طريقي ووضعت الأوراق على مقعد السيارة. I don't see a diagnosis written on the sheet. اسم القسم الذي راجعته كما في الورقة هو urology.
 
-**Alon hospital — digital, English field names:**
+In the 50-patient Saudi sample, 67 of 188 notes contain at most 15 whitespace-separated words. The median is 21. The generator selected 65 mixed, 56 standard Arabic, 40 English and 27 dialect profiles. These are design choices for testing. They have not been calibrated against clinical prevalence, real hospitals or national writing practices.
+
+## Narrative profiles
+
+Each document samples the six controls independently. A value can be a string for a deterministic choice or an object with relative nonnegative weights. With the balanced preset, built-in defaults vary by locale and document type. Saudi facilities further distinguish Riyadh's more bilingual digital notes, Al Hayat's terse lab notes, and the primary care center's more colloquial and loosely ordered notes.
+
+| Control | Values | Effect |
+|---|---|---|
+| `language` | `standard`, `english`, `mixed`, `dialect` | Standard local language, English, English–local code-switching, or the local colloquial register |
+| `length` | `short`, `medium`, `long` | Controls how much prose is used around the selected facts |
+| `density` | `sparse`, `moderate`, `dense` | Targets up to 3, 6, or 10 note facts |
+| `style` | `terse`, `clinical`, `patient_story` | Shorthand, charting language, or a first-person account that can digress |
+| `coherence` | `ordered`, `loose`, `fragmented` | Changes the organization, sequencing, and line breaks of the note |
+| `completeness` | `partial`, `selective`, `complete` | Controls which groups of facts are eligible and prioritized across event details, patient context, and history |
+
+The number of available facts and the length limit affect the final number of facts. Short sparse notes can be 2–8 words with zero or one fact. Longer clinical notes express the selected findings more fully. Terse charting stays compact when there are few findings to report. Long patient accounts can mix clinical details with fictional everyday interruptions, family logistics, and uncertain recollection. These details provide narrative context and have no canonical patient fields. Complete notes cover available sections within the selected fact budget. OCR and digital noise are applied after the note is written.
+
+Save the following as `profile.json` for Arabic-only Saudi notes by default, with mixed-language exceptions for Riyadh discharges and shorter lab notes.
+
 ```json
-{"patient_id": "165667015", "patient_name": "משה אזולאי", "patient_age": 77, "gender": "male", "document_date": "2023-07-01", "facility_name": "בית חולים האלון", "conditions": ["השמנת יתר", "דיכאון", "COPD"], "smoking_status": true, "department": "אורולוגיה", "primary_diagnosis": "השמנת יתר", "doc_type": "discharge"}
+{
+  "defaults": {
+    "language": "standard",
+    "style": {"clinical": 4, "terse": 2, "patient_story": 1}
+  },
+  "facilities": {
+    "phc": {"style": {"terse": 2, "patient_story": 3}}
+  },
+  "doc_types": {
+    "lab": {"length": {"short": 8, "medium": 2}}
+  },
+  "facility_doc_types": {
+    "riyadh": {
+      "discharge": {"language": "mixed", "density": "dense"}
+    }
+  }
+}
 ```
 
-**Hadarim hospital — OCR source, Hebrew field names, different ID type:**
-```json
-{"מספר_זהות": 161559406, "שם_מטופל": "יעל גולן", "גיל": 31, "מין": "female", "תאריך": "29/04/2024", "מוסד_רפואי": "מרכז רפואי הדרים", "מחלות_רקע": ["סוכרת סוג 2", "אי ספיקת כליות כרונית"], "מחלקה": "פנימית א", "אבחנה_ראשית": "סוכרת סוג 2", "doc_type": "discharge"}
-```
-Different field names (`patient_id` → `מספר_זהות`), different date format (`2023-07-01` → `29/04/2024`), ID as integer instead of string.
+Generate with your profile using `medsynth --locale ar_SA --num-patients 50 --narrative-config profile.json --output-dir output/custom`.
 
-**Saudi Arabia — Arabic fields, age as range string:**
-```json
-{"رقم_الهوية": 1496965326, "الاسم": "عبدالرحمن بن راشد الأحمدي", "العمر": "50-60", "الجنس": "male", "التاريخ": "2023-06", "المركز": "مركز الرعاية الصحية الأولية", "الأمراض": ["فرط شحميات الدم"], "التشخيص": "فرط شحميات الدم", "doc_type": "discharge"}
-```
-Age stored as range string (`"50-60"` not `57`), date truncated to month (`"2023-06"`).
-
-**Mexico — CURP national ID, Spanish field names:**
-```json
-{"patient_id": "AULJ460528MDFGPN03", "patient_name": "Juana Aguilar Figueroa", "patient_age": 77, "gender": "female", "document_date": "2024-01-10", "facility_name": "Hospital Nacional del Norte", "conditions": ["insuficiencia renal crónica", "obesidad", "gota"], "department": "oncología", "doc_type": "discharge"}
-```
-18-character CURP encodes name, DOB, gender, and state — completely different from Israeli 9-digit Luhn IDs.
-
-## CLI Usage
-
-```bash
-# Default: Ollama + Llama 4 Maverick (local, no API key)
-medsynth --locale he_IL --num-patients 500 --seed 42 -v
-
-# Structured data only — no LLM needed
-medsynth --locale es_MX --num-patients 50 --seed 42 --skip-freetext -v
-
-# OpenAI GPT-4o
-export LLM_API_KEY="sk-..."
-medsynth --api-base https://api.openai.com/v1 --model gpt-4o -v
-
-# Moonshot Kimi K2
-export LLM_API_KEY="your-moonshot-key"
-medsynth --api-base https://api.moonshot.ai/v1 --model kimi-k2-0711-preview -v
-
-# Anthropic Claude Haiku (via LiteLLM or any OpenAI-compatible proxy)
-medsynth --api-base http://localhost:4000/v1 --model claude-haiku-4-5 -v
-```
-
-### Options
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--locale` | `he_IL` | Locale code |
-| `--num-patients` | `500` | Number of patients to generate |
-| `--seed` | `42` | Random seed for reproducibility |
-| `--output-dir` | `output` | Output directory for NDJSON files |
-| `--model` | `llama4:maverick` | LLM model name |
-| `--api-base` | `http://localhost:11434/v1` | API base URL (any OpenAI-compatible endpoint) |
-| `--api-key` | — | API key (or set `LLM_API_KEY` / `OPENAI_API_KEY` env var) |
-| `--skip-freetext` | off | Skip LLM calls for free text |
-| `--force` | off | Overwrite existing output files |
-| `-v` / `--verbose` | off | Verbose output |
+Precedence from lowest to highest is preset and built-in defaults, `defaults`, `facilities`, `doc_types`, then `facility_doc_types`. An override replaces the weights for the named control. Other controls keep their configured distributions. With a fixed locale and seed, template runs reproduce the same output across Python hash seeds, and profile changes leave structured source fields and the private patient references stable.
 
 ## Python API
 
 ```python
 from medsynth import generate_documents, load_locale
 
-# Generate documents (default: Ollama + Llama 4 Maverick)
 counts = generate_documents(
     num_patients=50,
     seed=42,
-    output_dir="output",
-    locale_code="es_ES",
-    skip_freetext=True,  # set False to generate free text via LLM
-    verbose=True,
+    output_dir="output/ar-sa-api",
+    locale_code="ar_SA",
+    freetext_mode="template",
+    narrative_preset="clinical",
+    narrative_config={"defaults": {"language": {"standard": 3, "english": 1}}},
+    ground_truth_dir="private-api-truth",
 )
-
-# Use a different provider
-counts = generate_documents(
-    num_patients=50,
-    seed=42,
-    output_dir="output",
-    model="gpt-4o",
-    api_base="https://api.openai.com/v1",
-    api_key="sk-...",
-    locale_code="es_ES",
-)
-
-# Load a locale directly
-locale = load_locale("ar_SA")
-print(locale.code, len(locale.facilities))
+print(counts)  # index name to number of records
+print(load_locale("ar_SA").facility_by_id.keys())
 ```
 
-## Supported Locales
+## Reading lab panels
 
-| Code | Region | Script | Facilities |
-|------|--------|--------|------------|
-| `he_IL` | Israel | Hebrew | Alon, Hadarim, Shaked, Ofek |
-| `ar_SA` | Saudi Arabia | Arabic | Riyadh Medical City, Royal Military, PHC, Al Hayat Labs |
-| `ar_EG` | Egypt | Arabic | Nile Central, Delta University, Tahrir, Al Mokhtabar |
-| `es_ES` | Spain | Latin | Reina Ficticia, San Rafael, Atencion Primaria, Iberia Labs |
-| `es_MX` | Mexico | Latin | Nacional del Norte, Federal del Centro, Centro de Salud, Azteca Labs |
-| `es_AR` | Argentina | Latin | Hospital del Plata, San Martin, CAPS, Austral Labs |
+The numeric reference interval applies to the displayed value. `L` indicates a value below the interval, `H` above and `N` inside. The historic `he_IL` schema keeps its original two-state marker for regression tests. There `H` means a sample drawn from the abnormal range, regardless of direction. Compare numbers with the bounds for the actual direction.
 
-## Sample Data
+## Private evaluation labels
 
-Pre-generated sample data (50 patients, seed 42) ships with the package:
+Point the indexer at the source output directory. The optional private output directory must be disjoint from it. The export is an evaluation input and is excluded from packaged samples.
+
+| File | Contents |
+|---|---|
+| `manifest.json` | Export version, locale, seed, and an `indices` map with source file names, SHA-256 hashes, and line counts |
+| `patients.ndjson` | Clean canonical synthetic profiles with `patient_ref` references stable within a seeded cohort |
+| `documents.ndjson` | One row per source record with `index`, one-based `line`, `patient_ref`, `facility_id`, `doc_type`, `source`, and ISO `document_date` |
+
+Verify each source hash against the manifest before joining `(index, line)` to `documents.ndjson`. Join its `patient_ref` to `patients.ndjson` to recover the canonical profile even when the source ID is corrupted. The private document labels include these evaluation fields.
+
+- `distortions` records the fields and text that changed, with before and after values.
+- `contradictions` records source-field conflicts with a matching clause in the written text. Text noise or LLM rewriting can make a planned conflict impossible to confirm.
+- `omissions` records facility schema omissions, excluded narrative facts, and fact clauses that could not be verified after rendering or noise. The `reason` distinguishes these cases.
+- `narrative` records the mode, sampled controls, and measurements such as word count, letter counts by script, section order, and exact-clause fact count. `planned_fact_count` is the number of selected facts. `rendered_fact_count` counts those clauses before text noise. `fact_count` counts surviving clauses conservatively.
+
+## Optional LLM text
+
+```bash
+python3 -m pip install 'e2llm-medsynth[llm]==0.2.0'
+# After starting a local OpenAI-compatible provider
+medsynth --freetext-mode llm --num-patients 10 --output-dir output/llm
+```
+
+LLM mode defaults to Ollama at `http://localhost:11434/v1` with `llama4:maverick`. Use `--api-base` and `--model` or the `LLM_API_BASE` and `LLM_MODEL` environment variables to select another provider. Set `LLM_API_KEY` or pass an explicit API key for a custom endpoint. `OPENAI_API_KEY` and `MOONSHOT_API_KEY` are scoped to the corresponding official HTTPS API origins. Local providers without configured credentials receive a placeholder key. Provider flags select LLM mode when the mode is omitted. For example, with `OPENAI_API_KEY` configured, run `medsynth --num-patients 1 --freetext-mode llm --api-base https://api.openai.com/v1 --model gpt-6.1-terra --output-dir output/terra`. GPT-6.1 Terra is the default for the official OpenAI API base. GPT-6 and GPT-5 family models and recent OpenAI reasoning models use a completion-token budget that includes reasoning. Local Ollama and other standard chat models use the usual chat parameters. LLM outputs vary by provider and are not guaranteed to repeat with a fixed seed. When a request fails, the generator writes template text and records `template_fallback` in the optional labels.
+
+## Packaged examples
+
+Version 0.2 includes deterministic offline examples for 50 patients per locale at seed 42. The original structured `he_IL` regression fixture remains under `tests/fixtures`.
+
+| Locale | Region | Source documents |
+|---|---|---:|
+| `ar_SA` | Saudi Arabia | 188 |
+| `ar_EG` | Egypt | 195 |
+| `he_IL` | Israel | 203 |
+| `es_MX` | Mexico | 203 |
+| `es_ES` | Spain | 208 |
+| `es_AR` | Argentina | 205 |
 
 ```python
 from importlib.resources import files
 
-sample_dir = files("medsynth") / "sample_data" / "he_IL"
+saudi = files("medsynth") / "sample_data" / "ar_SA"
+print([item.name for item in saudi.iterdir()])
 ```
 
-## Tests
+See [CONTRIBUTING.md](https://github.com/e2llm/medsynth/blob/main/CONTRIBUTING.md) for development and sample regeneration. MedSynth is an independent project by [e2llm](https://github.com/e2llm). Records and facilities are synthetic and intended for software testing, demonstrations, and research.
 
-```bash
-pip install -e ".[dev]"
-pytest tests/ -v
-```
+## Safety and reuse
 
-## Use Cases
+These fictional records are intended for software testing and demonstrations. They have no clinical validation and must never guide medical care. Do not send real patient data. Synthetic identifiers can resemble or coincide with actual IDs. Country-specific generators simulate formats, and some check digits and demographic associations are approximate. Ground truth describes the generator's choices. A language model may add or omit details, and its output should be reviewed. Remote generation sends prompts to the selected provider and can incur charges.
 
-- **Healthcare NLP testing** — validate extraction pipelines against known-correct synthetic records
-- **AI agent development** — train/test agents that query unstructured medical text
-- **OCR pipeline validation** — test document understanding against realistic scan artifacts
-- **Cross-border healthcare IT** — test systems handling multiple languages/formats
-- **Compliance testing** — validate anonymization systems with synthetic ground truth
-- **Education** — teach healthcare informatics without privacy concerns
-
-## Who We Are
-
-[e2llm](https://github.com/e2llm) — healthcare data intelligence.
-
-We build systems that make unstructured medical data queryable: document understanding (OCR → structured), semantic search (natural language → patient cohorts), and multi-lingual medical NLP. Working with healthcare organizations across MENA and Latin America.
-
-## Contact
-
-- **Email**: info@e2llm.com
-- **For**: Custom locale development, integration with production pipelines, air-gapped deployment consulting, enterprise support
-
-## Contributing
-
-PRs welcome. See [issues](https://github.com/e2llm/medsynth/issues) for open tasks.
-
-## Disclaimer
-
-**MedSynth is an independent open-source project by [e2llm](https://github.com/e2llm). It is not affiliated with, endorsed by, or related to any company or entity operating under the same or a similar name.** Any resemblance in naming is purely coincidental.
-
-This tool generates entirely synthetic data for software testing, demos, and research. No real patient information is used or produced. Facility names are fictional — inspired by real institutions for realism, but all generated records are entirely synthetic.
-
-This is not medical software and must not be used for clinical decisions.
-
-Free text generation calls an LLM API. The default (Ollama) runs locally at no cost. When using cloud providers (OpenAI, Moonshot, Anthropic), review their usage policies and be aware of associated costs.
+MedSynth is an independent open-source project by e2llm and is unaffiliated with similarly named organizations. See the [Medical Cohort Agent](https://github.com/e2llm/medical-cohort-agent) for an example consumer. Contact [info@e2llm.com](mailto:info@e2llm.com) about custom locales, integrations or offline deployment.
 
 ## License
 
-MIT
+[MIT](https://github.com/e2llm/medsynth/blob/main/LICENSE)
