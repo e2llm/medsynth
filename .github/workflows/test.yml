@@ -45,6 +45,7 @@ jobs:
       - name: Audit optional provider dependencies
         run: |
           python -m venv "$RUNNER_TEMP/medsynth-audit"
+          "$RUNNER_TEMP/medsynth-audit/bin/python" -m pip install --upgrade pip
           "$RUNNER_TEMP/medsynth-audit/bin/python" -m pip install ".[llm,dev]"
           "$RUNNER_TEMP/medsynth-audit/bin/python" -m pytest -q tests/test_narratives.py
           audit_path=$("$RUNNER_TEMP/medsynth-audit/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
