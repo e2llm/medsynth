@@ -24,7 +24,7 @@ classifiers = [
 Repository = "https://github.com/e2llm/medsynth"
 
 [project.optional-dependencies]
-llm = ["openai>=1.0,<3", "httpx>=0.25,<1", "python-dotenv>=1.0"]
+llm = ["openai>=1.0,<4", "httpx>=0.25,<1", "python-dotenv>=1.0"]
 dev = ["pytest>=7.0"]
 
 [project.scripts]
